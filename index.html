@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8">
+    <title>WA COVID death rate & vaccination</title>
+    <meta name="viewport" content="initial-scale=1,maximum-scale=1,user-scalable=no">
+    <link href="https://api.mapbox.com/mapbox-gl-js/v2.5.0/mapbox-gl.css" rel="stylesheet">
+    <script src="https://api.mapbox.com/mapbox-gl-js/v2.5.0/mapbox-gl.js"></script>
+    <style>
+        h2, h3 {
+            margin: 10px;
+            font-size: 18px;
+        }
+
+        h3 {
+            font-size: 16px;
+        }
+
+        p {
+            margin: 10px;
+        }
+
+        #map {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            width: 100%;
+        }
+
+        .map-overlay {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            background: rgba(255, 255, 255, 0.8);
+            border-style: solid;
+            border-width: 1px;
+            border-color: rgba(0, 0, 0, 0.2);
+            margin-left: 20px;
+            font-family: Arial, sans-serif;
+            overflow: auto;
+            border-radius: 3px;
+        }
+
+        /* centered map title */
+        #map-title {
+            position: absolute;
+            top: 12px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(255,255,255,0.95);
+            padding: 4px 8px; /* smaller padding */
+            border-radius: 3px;
+            font-weight: 600;
+            font-size: 14px;
+            z-index: 999;
+            bottom: auto; /* ensure it doesn't inherit bottom:0 from .map-overlay */
+            margin-left: 0;
+        }
+
+        #features {
+            /* place the info box in the top-left corner and prevent it stretching full-height */
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            bottom: auto; /* do not stretch to bottom */
+            margin-left: 0; /* override .map-overlay margin */
+            width: 320px;
+            max-height: 260px; /* limit height so it doesn't fill the screen */
+            overflow: auto; /* allow internal scrolling only if content exceeds max-height */
+            background: rgba(255,255,255,0.9);
+        }
+
+        /* inner description area: allow scroll inside the box if needed */
+        #text-description {
+            max-height: none;
+            overflow: visible;
+        }
+
+        #legend {
+            padding: 10px;
+            box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+            line-height: 18px;
+            height: 240px;
+            margin-bottom: 40px;
+            width: 160px;
+        }
+
+        .legend-key {
+            display: inline-block;
+            border-radius: 20%;
+            width: 10px;
+            height: 10px;
+            margin-right: 5px;
+        }
+
+        .mapboxgl-canvas-container.mapboxgl-interactive,
+        .mapboxgl-ctrl-group button.mapboxgl-ctrl-compass {
+            cursor: unset;
+        }
+    </style>
+</head>
+
+<body>
+    <div id="map"></div>
+    <div id="map-title">Washington: COVID-19 deaths per 10k (through Oct 25, 2021)</div>
+    <div class='map-overlay' id='features'>
+        <h2>WA COVID-19 death rate (per 10k)</h2>
+        <div id='text-description'>
+            <p>Hover over a county!</p>
+        </div>
+    </div>
+    <div class='map-overlay' id='legend'></div>
+    <script>
+        // Mapbox token (from lab example)
+        mapboxgl.accessToken = 'pk.eyJ1Ijoia2FpYmEyayIsImEiOiJjbWh0aXlybGowb3VvMmxvanBhaDB6YThlIn0.bbZi9GXBCsrDH2M4bUWFMQ';
+
+        // create map focused on Washington
+        const map = new mapboxgl.Map({
+            container: 'map',
+            style: 'mapbox://styles/mapbox/light-v10',
+            zoom: 6,
+            center: [-120.5, 47.4]
+        });
+
+        async function geojsonFetch() {
+            let response = await fetch('assets/wa-covid-data-102521.geojson');
+            let waData = await response.json();
+
+            map.on('load', function loadingData() {
+                map.addSource('waData', {
+                    type: 'geojson',
+                    data: waData
+                });
+
+                // style by deathPer10k using step expression
+                map.addLayer({
+                    'id': 'wa-death-layer',
+                    'type': 'fill',
+                    'source': 'waData',
+                    'paint': {
+                            // color-blind friendly sequential palette (Viridis-like)
+                            'fill-color': [
+                                'step',
+                                ['get', 'deathPer10k'],
+                                '#440154',
+                                1, '#3b528b',
+                                3, '#2c728e',
+                                5, '#21918c',
+                                10, '#27ad80',
+                                15, '#5cc863',
+                                20, '#aadc32',
+                                25, '#fde725'
+                            ],
+                        'fill-outline-color': '#BBBBBB',
+                        'fill-opacity': 0.8
+                    }
+                });
+
+                // legend content
+                const layers = [
+                    '0',
+                    '1-2',
+                    '3-4',
+                    '5-9',
+                    '10-14',
+                    '15-19',
+                    '20-24',
+                    '25+'
+                ];
+
+                    const colors = [
+                            '#440154',
+                            '#3b528b',
+                            '#2c728e',
+                            '#21918c',
+                            '#27ad80',
+                            '#5cc863',
+                            '#aadc32',
+                            '#fde725'
+                        ];
+
+                const legend = document.getElementById('legend');
+                legend.innerHTML = "<b>Death rate<br>(per 10k people)</b><br><br>";
+
+                layers.forEach((layer, i) => {
+                    const color = colors[i];
+                    const item = document.createElement('div');
+                    const key = document.createElement('span');
+                    key.className = 'legend-key';
+                    key.style.backgroundColor = color;
+
+                    const value = document.createElement('span');
+                    value.innerHTML = `${layer}`;
+                    item.appendChild(key);
+                    item.appendChild(value);
+                    legend.appendChild(item);
+                });
+
+                // hover info: show death and fully vaccinated rates
+                map.on('mousemove', ({point}) => {
+                    const county = map.queryRenderedFeatures(point, {
+                        layers: ['wa-death-layer']
+                    });
+                    document.getElementById('text-description').innerHTML = county.length ?
+                        `<h3>${county[0].properties.name}</h3><p><strong>Deaths:</strong> ${county[0].properties.deathPer10k} per 10k<br><strong>Fully vax:</strong> ${county[0].properties.fullyVaxPer10k} per 10k</p>` :
+                        `<p>Hover over a county!</p>`;
+                });
+            });
+        }
+
+        geojsonFetch();
+    </script>
+
+</body>
+
+</html>
